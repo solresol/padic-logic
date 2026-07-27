@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import objectiveFixture from "../../../fixtures/sudoku_objective_golden.json";
+import objectiveFixture from "../../fixtures/sudoku_objective_golden.json";
 import {
   ALPHA_DEFAULT,
   MAX_DEGREE,

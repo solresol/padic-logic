@@ -30,7 +30,7 @@
     "jsdom": "^26.1.0",
     "vitest": "^3.2.4"
   },
-  "description": "I would like to have a cute page on a website -- let's call it padic-logic.symmachus.org .",
+  "description": "Browser demonstration of signed p-adic residual encodings for Boolean CSP/SAT and Sudoku.",
   "main": "index.js",
   "keywords": [],
   "author": "",

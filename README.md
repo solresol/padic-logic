@@ -1,9 +1,56 @@
-# padic-logic.symmachus.org
+# p-adic logic
 
-I would like to have a cute page on a website -- let's call it padic-logic.symmachus.org .
+`padic-logic` is the browser implementation and teaching demonstration for
+compiling Boolean CSP/SAT and Sudoku instances into signed integer p-adic
+regression data.
 
-You enter a CSP problem. It reduces it down to the ternary form (A v B  v C) ^ (B ^ C ^ ~D). Then it turns that into a p-adic linear regression problem use the methods of this paper. It calculates how many brute force hyperplanes it will take to find the solution. If the user says to go ahead with it, it will use worker threads in their browser to find a solution. (It will update a few times per second to show its progress.)
+The deployed application is:
 
-What would be really fun: if the user is on Chrome or Edge (where languageModel is available), then you can also take a natural language description of a problem, and it will generate the CSP form (and the proceed with the rest of the task).
+- <https://padic-logic.symmachus.org>
+- <https://padic-logic.symmachus.org/#sudoku>
 
-Make some images of what this will look like on screen, I'll approve them and then we can try it out. Make a subdirectory for this build, leave this as the README in the subdirectory, and we'll make further plans from there.
+The companion paper, paper-specific Python experiments, and frozen
+reproducibility material live in the separate public repository:
+
+- <https://github.com/solresol/sudoku-padic-regression>
+
+## What the application does
+
+- Compiles Boolean constraints into signed affine residual rows.
+- Compiles Sudoku into the finite-domain all-different construction.
+- Evaluates the induced p-adic objectives in the browser.
+- Runs representative exhaustive, local-search, Zubarev-walk, and deliberately
+  mismatched Mihara comparison paths.
+- Optionally stages natural-language-to-CNF extraction when the browser exposes
+  a compatible on-device Prompt API.
+
+The optional language-model path is not part of the browser-independent
+reproducibility claim.
+
+## Development
+
+```sh
+npm ci
+npm test
+npm run lint
+npm run build
+```
+
+Run the development server with:
+
+```sh
+npm run dev
+```
+
+## Deployment
+
+Pushes to `main` are tested, built, and deployed to the static OpenBSD vhost on
+`merah`. See [`DEPLOYMENT.md`](DEPLOYMENT.md) for the deployment contract and
+manual fallback.
+
+## Repository history
+
+This repository was extracted from the former
+`padic-logic.symmachus.org/` subtree of
+`solresol/sudoku-padic-regression`. The relevant application history was
+preserved during the split.
