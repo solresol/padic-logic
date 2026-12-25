@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import re
 import shutil
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "dist"
@@ -71,7 +72,7 @@ def validate_source():
     return files
 
 
-def prepare():
+def prepare(production=False):
     files = validate_source()
     if STAGE.exists() or STAGE.is_symlink():
         raise SystemExit(f"Staging path already exists; remove only {STAGE} explicitly before a new build")
@@ -80,7 +81,8 @@ def prepare():
         target = STAGE / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
-    (STAGE / "_headers").write_text("/*\n  X-Robots-Tag: noindex\n", encoding="utf-8")
+    if not production:
+        (STAGE / "_headers").write_text("/*\n  X-Robots-Tag: noindex\n", encoding="utf-8")
     if len(files) + 1 > MAX_FILES:
         raise SystemExit("Free-tier file-count limit exceeded including _headers")
 
@@ -92,38 +94,67 @@ class LocalRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def verify(base):
+def verify(base, production=False):
     domain = urlsplit(base)
-    if domain.scheme != "https" or not re.fullmatch(re.escape(WORKER) + r"\.[a-z0-9][a-z0-9-]*\.workers\.dev", domain.netloc) or domain.path not in {"", "/"} or domain.query or domain.fragment:
-        raise SystemExit("Expected the specific HTTPS workers.dev canary URL, not a live domain")
+    correct_host = domain.netloc == "padic-logic.symmachus.org" if production else bool(re.fullmatch(re.escape(WORKER) + r"\.[a-z0-9][a-z0-9-]*\.workers\.dev", domain.netloc))
+    if domain.scheme != "https" or not correct_host or domain.path not in {"", "/"} or domain.query or domain.fragment:
+        raise SystemExit("Expected the exact approved HTTPS hostname for this deployment mode")
     opener = build_opener(LocalRedirect())
     files = validate_source()
     types = {".html": {"text/html"}, ".png": {"image/png"}, ".pdf": {"application/pdf"}, ".md": {"text/markdown", "text/plain"}, ".csv": {"text/csv", "text/plain", "application/csv"}, ".svg": {"image/svg+xml"}, ".css": {"text/css"}, ".js": {"application/javascript", "text/javascript"}}
     for rel, path in files.items():
         url = base.rstrip("/") + "/" + ("" if rel == "index.html" else quote(rel, safe="/"))
-        with opener.open(Request(url, headers={"User-Agent": "padic-static-canary-check/1"}), timeout=30) as response:
+        with opener.open(Request(url, headers={"User-Agent": "PadicDeploymentCheck/1.0 (+https://github.com/solresol/padic-logic)", "Cache-Control": "no-cache"}), timeout=30) as response:
             body = response.read(MAX_SIZE + 1)
-            if response.status != 200 or hashlib.sha256(body).digest() != hashlib.sha256(path.read_bytes()).digest():
-                raise SystemExit(f"Canary byte comparison failed for {rel}")
+            local = path.read_bytes()
+            if production and path.suffix == ".html" and body != local:
+                # Existing zone Web Analytics inserts one verified provider script.
+                body, count = CLOUDFLARE_BEACON.subn(b"", body)
+                if count != 1:
+                    raise ValueError(f"Byte comparison failed for {rel}")
+            if response.status != 200 or body != local:
+                raise ValueError(f"Byte comparison failed for {rel}")
             if response.headers.get_content_type() not in types[path.suffix]:
-                raise SystemExit(f"Unexpected MIME for {rel}: {response.headers.get_content_type()}")
-            if "noindex" not in response.headers.get("X-Robots-Tag", "").lower():
-                raise SystemExit(f"Canary missing noindex header: {rel}")
+                raise ValueError(f"Unexpected MIME for {rel}: {response.headers.get_content_type()}")
+            if ("noindex" in response.headers.get("X-Robots-Tag", "").lower()) == production:
+                raise ValueError(f"Incorrect indexing header for {rel}")
     try:
-        opener.open(base.rstrip("/") + "/__canary_missing_asset_404__.js", timeout=30)
+        opener.open(Request(base.rstrip("/") + "/__canary_missing_asset_404__.js", headers={"User-Agent": "PadicDeploymentCheck/1.0 (+https://github.com/solresol/padic-logic)"}), timeout=30)
     except HTTPError as exc:
         if exc.code != 404:
             raise
     else:
         raise SystemExit("Missing asset must return 404")
-    print(f"Verified all {len(files)} served source assets: bytes, MIME, noindex and 404")
+    print(f"Verified all {len(files)} served source assets: bytes, MIME, indexing policy and 404")
+
+
+# Accept precisely the known Cloudflare HTML beacon at the public hostname only.
+CLOUDFLARE_BEACON = re.compile(
+    rb'<script type="module" src="https://static\.cloudflareinsights\.com/beacon\.min\.js/[A-Za-z0-9]+" '
+    rb'integrity="sha512-[A-Za-z0-9+/=]+" data-cf-beacon=\'[^\'\r\n]+\' '
+    rb'crossorigin="anonymous"></script>\n(?=</body>)'
+)
+
+
+def verify_with_retry(base, production=False, wait_seconds=0):
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            return verify(base, production)
+        except ValueError as err:
+            if not str(err).startswith(("Byte comparison failed", "Incorrect indexing header")) or time.monotonic() >= deadline:
+                raise
+            print(f"Waiting for propagation: {err}", flush=True)
+            time.sleep(min(10, max(0, deadline-time.monotonic())))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", metavar="HTTPS_CANARY_URL")
+    parser.add_argument("--production", action="store_true")
+    parser.add_argument("--wait-seconds", type=int, choices=range(0,121), default=0)
     args = parser.parse_args()
     if args.verify:
-        verify(args.verify)
+        verify_with_retry(args.verify, args.production, args.wait_seconds)
     else:
-        prepare()
+        prepare(args.production)

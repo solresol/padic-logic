@@ -1,4 +1,4 @@
-name: Padic Logic CI/CD
+name: Padic Logic build checks
 
 on:
   pull_request:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test-build-deploy:
-    name: Test, build, deploy
+    name: Test and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,21 +38,3 @@ jobs:
 
       - name: Build static site
         run: npm run build
-
-      - name: Configure SSH deploy key
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: |
-          install -d -m 700 ~/.ssh
-          install -m 600 /dev/null ~/.ssh/id_ed25519
-          printf '%s\n' "${{ secrets.MERAH_DEPLOY_KEY }}" > ~/.ssh/id_ed25519
-          printf '%s\n' "${{ secrets.MERAH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
-
-      - name: Deploy to merah
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: |
-          rsync -az --delete \
-            --exclude='.DS_Store' \
-            -e "ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
-            dist/ \
-            padiclogic@merah.cassia.ifost.org.au:/var/www/vhosts/padic-logic.symmachus.org/htdocs/
