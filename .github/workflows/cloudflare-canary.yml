@@ -1,0 +1,74 @@
+name: Cloudflare static deployment
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Dry run, public canary, or production (requires route confirmed)
+        required: true
+        type: choice
+        default: dry-run
+        options: [dry-run, canary, production]
+  push:
+    branches: [main, cloudflare-canary-2026-12-25]
+permissions:
+  contents: read
+concurrency:
+  group: padic-logic-cloudflare-deployment
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUDFLARE_PRODUCTION_ACTIVE == 'true' && 'production') || inputs.mode || 'dry-run' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+      - name: Stage reviewed assets and validate mode
+        env:
+          ACTIVE: ${{ vars.CLOUDFLARE_PRODUCTION_ACTIVE }}
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" != dry-run && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo 'Publish requires main'; exit 1
+          fi
+          case "$MODE" in
+            production)
+              [[ "$ACTIVE" == true ]]
+              python3 scripts/cloudflare-canary.py --production
+              config=wrangler.production.json ;;
+            canary)
+              [[ "$ACTIVE" != true ]]
+              python3 scripts/cloudflare-canary.py
+              config=wrangler.canary.json ;;
+            dry-run)
+              python3 scripts/cloudflare-canary.py
+              config=wrangler.canary.json ;;
+            *) exit 1 ;;
+          esac
+          echo "WRANGLER_CONFIG=$config" >> "$GITHUB_ENV"
+          npx --yes wrangler@4.177.0 deploy --config "$config" --dry-run
+      - name: Deploy and verify exact host
+        if: env.MODE != 'dry-run'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CANARY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ vars.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?missing scoped deployment token}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?missing Cloudflare account ID}"
+          [[ "$CLOUDFLARE_WORKERS_SUBDOMAIN" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          npx --yes wrangler@4.177.0 deploy --config "$WRANGLER_CONFIG"
+          if [[ "$MODE" == production ]]; then
+            python3 scripts/cloudflare-canary.py --production --verify https://padic-logic.symmachus.org --wait-seconds 90
+          else
+            python3 scripts/cloudflare-canary.py --verify "https://padic-logic-canary.$CLOUDFLARE_WORKERS_SUBDOMAIN.workers.dev" --wait-seconds 90
+          fi

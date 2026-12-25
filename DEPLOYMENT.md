@@ -1,44 +1,10 @@
 # Deployment
 
-This app is a static Vite build hosted on `merah`.
+This is a static Vite application deployed to Cloudflare Workers Static Assets. See [CLOUDFLARE-CANARY.md](CLOUDFLARE-CANARY.md) for live deploy, stage verification, and rollback. GitHub-hosted CI runs tests and builds; production deployment is enabled by the repository's Cloudflare production activity gate.
 
-## Current status
+The original Merah directory `padiclogic@merah:/var/www/vhosts/padic-logic.symmachus.org/htdocs/` remains a rollback origin; `npm run deploy:merah` is manual only. No Merah SSH is needed for Cloudflare. Do not remove its origin record or directory as part of routine Cloudflare deployment.
 
-- DNS for `padic-logic.symmachus.org` resolves through Cloudflare.
-- The static vhost directory has been provisioned on `merah`.
-- The current production build has been synced to `htdocs`.
-- GitHub Actions deploys the static build to `htdocs` on pushes to `main`.
-- The proposed `httpd.conf` server block validates with `httpd -n`.
-- The public vhost is active.
-
-## Automated Deploy
-
-The workflow in `.github/workflows/deploy.yml` runs on pull requests and pushes.
-Pull requests run tests and a production build. Pushes to `main` also deploy
-`dist/` to:
-
-```text
-padiclogic@merah.cassia.ifost.org.au:/var/www/vhosts/padic-logic.symmachus.org/htdocs/
-```
-
-Required GitHub repository secrets:
-
-- `MERAH_DEPLOY_KEY`: private half of the dedicated deploy key installed for the `padiclogic` user on `merah`.
-- `MERAH_KNOWN_HOSTS`: the SSH host key line for `merah.cassia.ifost.org.au`.
-
-## Manual Deploy
-
-```bash
-npm run deploy:merah
-```
-
-The script runs the production build and syncs `dist/` to:
-
-```text
-padiclogic@merah:/var/www/vhosts/padic-logic.symmachus.org/htdocs/
-```
-
-## Vhost reference
+## Vhost reference (historical rollback)
 
 The static vhost directory has been provisioned on `merah`:
 
